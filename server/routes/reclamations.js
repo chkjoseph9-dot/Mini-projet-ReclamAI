@@ -9,6 +9,15 @@ const router = express.Router();
 const STUDENT_ALLOWED_FIELDS = ['titre', 'description', 'categorie', 'priorite', 'date'];
 const ADMIN_ALLOWED_FIELDS = ['titre', 'description', 'categorie', 'priorite', 'statut', 'reponse', 'date'];
 
+const DEFAULT_PAGE = 1;
+const DEFAULT_LIMIT = 20;
+const MAX_LIMIT = 100;
+
+/**
+ * Échappe les caractères spéciaux d'une expression régulière (prévention ReDoS / injection).
+ */
+const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /**
  * Formate une réclamation selon le rôle de l'utilisateur connecté.
  * L'analyse et la suggestion de réponse IA ne sont JAMAIS exposées aux étudiants.
@@ -61,7 +70,7 @@ const isOwner = (reclamation, user) => {
 // Toutes les routes réclamations nécessitent une authentification JWT
 router.use(protect);
 
-// GET /api/reclamations : l'étudiant ne voit que ses réclamations ; l'admin voit toutes les réclamations
+// GET /api/reclamations : filtres, recherche (?search= ou ?q=) et pagination (?page=&limit=)
 router.get('/', async (req, res, next) => {
   try {
     const filter = {};
@@ -80,11 +89,48 @@ router.get('/', async (req, res, next) => {
       filter.etudiant = req.query.etudiant;
     }
 
-    const reclamations = await Reclamation.find(filter)
-      .populate('etudiant', 'nom email role')
-      .sort({ date: -1, createdAt: -1 });
+    // Recherche textuelle sécurisée (insensible à la casse)
+    const rawSearch = (req.query.search || req.query.q || '').toString().trim();
+    if (rawSearch) {
+      const searchRegex = new RegExp(escapeRegex(rawSearch), 'i');
+      filter.$or = [
+        { titre: searchRegex },
+        { description: searchRegex },
+        { reponse: searchRegex }
+      ];
+    }
 
-    res.json(reclamations.map((rec) => serializeReclamation(rec, req.user)));
+    // Paramètres de pagination
+    const parsedPage = Number.parseInt(req.query.page, 10);
+    const parsedLimit = Number.parseInt(req.query.limit, 10);
+    const page = Number.isInteger(parsedPage) && parsedPage > 0 ? parsedPage : DEFAULT_PAGE;
+    const limit = Number.isInteger(parsedLimit) && parsedLimit > 0
+      ? Math.min(parsedLimit, MAX_LIMIT)
+      : DEFAULT_LIMIT;
+    const skip = (page - 1) * limit;
+
+    const [total, reclamations] = await Promise.all([
+      Reclamation.countDocuments(filter),
+      Reclamation.find(filter)
+        .populate('etudiant', 'nom email role')
+        .sort({ date: -1, createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+    ]);
+
+    const totalPages = total === 0 ? 1 : Math.ceil(total / limit);
+
+    res.json({
+      data: reclamations.map((rec) => serializeReclamation(rec, req.user)),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages,
+        hasNextPage: page < totalPages,
+        hasPrevPage: page > 1
+      }
+    });
   } catch (error) {
     next(error);
   }

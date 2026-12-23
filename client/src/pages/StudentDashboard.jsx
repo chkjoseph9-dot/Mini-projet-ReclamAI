@@ -11,9 +11,21 @@ const INITIAL_FORM = {
   priorite: 'Moyenne'
 };
 
+const PAGE_SIZE = 10;
+
 export default function StudentDashboard() {
   const { user } = useAuth();
   const [reclamations, setReclamations] = useState([]);
+  const [pagination, setPagination] = useState({
+    page: 1,
+    limit: PAGE_SIZE,
+    total: 0,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPrevPage: false
+  });
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
@@ -29,28 +41,47 @@ export default function StudentDashboard() {
     setLoading(true);
     setLoadError('');
     try {
-      const data = await apiRequest('/api/reclamations');
-      setReclamations(data);
+      const params = new URLSearchParams({
+        page: String(page),
+        limit: String(PAGE_SIZE)
+      });
+      if (search.trim()) params.set('search', search.trim());
+
+      const response = await apiRequest(`/api/reclamations?${params.toString()}`);
+      const items = Array.isArray(response) ? response : response.data || [];
+      setReclamations(items);
+      if (response && response.pagination) {
+        setPagination(response.pagination);
+      } else {
+        setPagination({
+          page: 1,
+          limit: PAGE_SIZE,
+          total: items.length,
+          totalPages: 1,
+          hasNextPage: false,
+          hasPrevPage: false
+        });
+      }
     } catch (err) {
       setLoadError(err.message || 'Impossible de charger vos réclamations.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [page, search]);
 
   useEffect(() => {
     fetchReclamations();
   }, [fetchReclamations]);
 
   const stats = useMemo(() => {
-    const counts = { total: reclamations.length, attente: 0, cours: 0, resolue: 0 };
+    const counts = { total: pagination.total, attente: 0, cours: 0, resolue: 0 };
     for (const r of reclamations) {
       if (r.statut === 'En attente') counts.attente += 1;
       else if (r.statut === 'En cours') counts.cours += 1;
       else if (r.statut === 'Résolue') counts.resolue += 1;
     }
     return counts;
-  }, [reclamations]);
+  }, [reclamations, pagination.total]);
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -65,7 +96,7 @@ export default function StudentDashboard() {
     setSubmitting(true);
 
     try {
-      const created = await apiRequest('/api/reclamations', {
+      await apiRequest('/api/reclamations', {
         method: 'POST',
         body: JSON.stringify({
           titre: form.titre.trim(),
@@ -74,9 +105,13 @@ export default function StudentDashboard() {
           priorite: form.priorite
         })
       });
-      setReclamations((prev) => [created, ...prev]);
       setForm(INITIAL_FORM);
       setFormSuccess('Votre réclamation a bien été envoyée.');
+      if (page !== 1) {
+        setPage(1);
+      } else {
+        await fetchReclamations();
+      }
     } catch (err) {
       setFormError(err.message || "Erreur lors de l'envoi.");
       setFormDetails(err.details);
@@ -93,7 +128,7 @@ export default function StudentDashboard() {
     setLoadError('');
     try {
       await apiRequest(`/api/reclamations/${id}`, { method: 'DELETE' });
-      setReclamations((prev) => prev.filter((item) => item._id !== id));
+      await fetchReclamations();
     } catch (err) {
       setLoadError(err.message || 'Impossible de supprimer la réclamation.');
     } finally {
@@ -127,15 +162,15 @@ export default function StudentDashboard() {
           <div className="stat-value">{stats.total}</div>
         </div>
         <div className="stat-card">
-          <div className="stat-label">En attente</div>
+          <div className="stat-label">En attente (page)</div>
           <div className="stat-value">{stats.attente}</div>
         </div>
         <div className="stat-card">
-          <div className="stat-label">En cours</div>
+          <div className="stat-label">En cours (page)</div>
           <div className="stat-value">{stats.cours}</div>
         </div>
         <div className="stat-card">
-          <div className="stat-label">Résolues</div>
+          <div className="stat-label">Résolues (page)</div>
           <div className="stat-value">{stats.resolue}</div>
         </div>
       </section>
@@ -238,8 +273,20 @@ export default function StudentDashboard() {
         <section>
           <div className="page-header" style={{ marginBottom: '0.9rem' }}>
             <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
-              Mes réclamations ({reclamations.length})
+              Mes réclamations ({pagination.total})
             </h2>
+            <div className="field" style={{ minWidth: '220px' }}>
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Rechercher…"
+                aria-label="Rechercher une réclamation"
+              />
+            </div>
           </div>
 
           {loadError && <div className="alert alert-error">{loadError}</div>}
@@ -250,54 +297,81 @@ export default function StudentDashboard() {
             </div>
           ) : reclamations.length === 0 ? (
             <div className="card empty-state">
-              <h3>Aucune réclamation pour le moment</h3>
+              <h3>Aucune réclamation trouvée</h3>
               <p>
-                Utilisez le formulaire ci-contre pour soumettre votre première
-                demande.
+                {search.trim()
+                  ? 'Aucun résultat ne correspond à votre recherche.'
+                  : 'Utilisez le formulaire ci-contre pour soumettre votre première demande.'}
               </p>
             </div>
           ) : (
-            <div className="reclamations-list">
-              {reclamations.map((rec) => (
-                <article key={rec._id} className="rec-card">
-                  <div className="rec-top">
-                    <div>
-                      <h3 className="rec-title">{rec.titre}</h3>
-                      <div className="rec-meta">
-                        <span>Catégorie : {rec.categorie}</span>
-                        <span>Déposée le {formatDate(rec.date)}</span>
+            <>
+              <div className="reclamations-list">
+                {reclamations.map((rec) => (
+                  <article key={rec._id} className="rec-card">
+                    <div className="rec-top">
+                      <div>
+                        <h3 className="rec-title">{rec.titre}</h3>
+                        <div className="rec-meta">
+                          <span>Catégorie : {rec.categorie}</span>
+                          <span>Déposée le {formatDate(rec.date)}</span>
+                        </div>
+                      </div>
+                      <div className="rec-badges">
+                        <PriorityBadge value={rec.priorite} />
+                        <StatusBadge value={rec.statut} />
                       </div>
                     </div>
-                    <div className="rec-badges">
-                      <PriorityBadge value={rec.priorite} />
-                      <StatusBadge value={rec.statut} />
+
+                    <p className="rec-description">{rec.description}</p>
+
+                    {rec.reponse && (
+                      <div className="rec-response">
+                        <span className="rec-response-label">
+                          Réponse de l&apos;administration
+                        </span>
+                        {rec.reponse}
+                      </div>
+                    )}
+
+                    <div className="rec-actions">
+                      <button
+                        type="button"
+                        className="btn btn-danger-outline btn-sm"
+                        onClick={() => handleDelete(rec._id)}
+                        disabled={deletingId === rec._id}
+                      >
+                        {deletingId === rec._id ? 'Suppression…' : 'Supprimer'}
+                      </button>
                     </div>
-                  </div>
+                  </article>
+                ))}
+              </div>
 
-                  <p className="rec-description">{rec.description}</p>
-
-                  {rec.reponse && (
-                    <div className="rec-response">
-                      <span className="rec-response-label">
-                        Réponse de l&apos;administration
-                      </span>
-                      {rec.reponse}
-                    </div>
-                  )}
-
-                  <div className="rec-actions">
-                    <button
-                      type="button"
-                      className="btn btn-danger-outline btn-sm"
-                      onClick={() => handleDelete(rec._id)}
-                      disabled={deletingId === rec._id}
-                    >
-                      {deletingId === rec._id ? 'Suppression…' : 'Supprimer'}
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
+              {pagination.totalPages > 1 && (
+                <div className="pagination">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    disabled={!pagination.hasPrevPage}
+                  >
+                    Précédent
+                  </button>
+                  <span className="pagination-info">
+                    Page {pagination.page} / {pagination.totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setPage((p) => p + 1)}
+                    disabled={!pagination.hasNextPage}
+                  >
+                    Suivant
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </section>
       </div>

@@ -1,8 +1,21 @@
 const express = require('express');
+const { rateLimit } = require('express-rate-limit');
 const { User } = require('../models/User');
 const { signToken, protect } = require('../middleware/auth');
 
 const router = express.Router();
+
+const isTestEnv = process.env.NODE_ENV === 'test';
+const authLimiter = rateLimit({
+  windowMs: Number(process.env.RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000,
+  max: Number(process.env.AUTH_RATE_LIMIT_MAX) || 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => isTestEnv,
+  message: {
+    message: "Trop de tentatives d'authentification. Veuillez réessayer plus tard."
+  }
+});
 
 const formatUserResponse = (user) => ({
   id: user._id,
@@ -13,7 +26,7 @@ const formatUserResponse = (user) => ({
 });
 
 // POST /api/auth/register : inscription (crée TOUJOURS un étudiant)
-router.post('/register', async (req, res, next) => {
+router.post('/register', authLimiter, async (req, res, next) => {
   try {
     const { nom, email, password } = req.body || {};
 
@@ -53,7 +66,7 @@ router.post('/register', async (req, res, next) => {
 });
 
 // POST /api/auth/login : connexion avec email et mot de passe
-router.post('/login', async (req, res, next) => {
+router.post('/login', authLimiter, async (req, res, next) => {
   try {
     const { email, password } = req.body || {};
 

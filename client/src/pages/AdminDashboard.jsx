@@ -10,8 +10,19 @@ const EMPTY_FILTERS = {
   priorite: ''
 };
 
+const PAGE_SIZE = 10;
+
 export default function AdminDashboard() {
   const [reclamations, setReclamations] = useState([]);
+  const [pagination, setPagination] = useState({
+    page: 1,
+    limit: PAGE_SIZE,
+    total: 0,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPrevPage: false
+  });
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -24,23 +35,35 @@ export default function AdminDashboard() {
     setLoading(true);
     setError('');
     try {
-      const params = new URLSearchParams();
+      const params = new URLSearchParams({
+        page: String(page),
+        limit: String(PAGE_SIZE)
+      });
+      if (filters.search.trim()) params.set('search', filters.search.trim());
       if (filters.statut) params.set('statut', filters.statut);
       if (filters.categorie) params.set('categorie', filters.categorie);
       if (filters.priorite) params.set('priorite', filters.priorite);
 
-      const query = params.toString();
-      const data = await apiRequest(
-        `/api/reclamations${query ? `?${query}` : ''}`
-      );
-      setReclamations(data);
+      const response = await apiRequest(`/api/reclamations?${params.toString()}`);
+      const items = Array.isArray(response) ? response : response.data || [];
+      setReclamations(items);
+      if (response && response.pagination) {
+        setPagination(response.pagination);
+      } else {
+        setPagination({
+          page: 1,
+          limit: PAGE_SIZE,
+          total: items.length,
+          totalPages: 1,
+          hasNextPage: false,
+          hasPrevPage: false
+        });
+      }
 
       const nextDrafts = {};
-      for (const rec of data) {
+      for (const rec of items) {
         nextDrafts[rec._id] = {
           statut: rec.statut,
-          categorie: rec.categorie,
-          priorite: rec.priorite,
           reponse: rec.reponse || ''
         };
       }
@@ -50,33 +73,15 @@ export default function AdminDashboard() {
     } finally {
       setLoading(false);
     }
-  }, [filters.statut, filters.categorie, filters.priorite]);
+  }, [page, filters.search, filters.statut, filters.categorie, filters.priorite]);
 
   useEffect(() => {
     fetchReclamations();
   }, [fetchReclamations]);
 
-  const filteredReclamations = useMemo(() => {
-    const query = filters.search.trim().toLowerCase();
-    if (!query) return reclamations;
-
-    return reclamations.filter((rec) => {
-      const titre = (rec.titre || '').toLowerCase();
-      const desc = (rec.description || '').toLowerCase();
-      const etudiantNom = (rec.etudiant?.nom || '').toLowerCase();
-      const etudiantEmail = (rec.etudiant?.email || '').toLowerCase();
-      return (
-        titre.includes(query) ||
-        desc.includes(query) ||
-        etudiantNom.includes(query) ||
-        etudiantEmail.includes(query)
-      );
-    });
-  }, [reclamations, filters.search]);
-
   const stats = useMemo(() => {
     const counts = {
-      total: reclamations.length,
+      total: pagination.total,
       attente: 0,
       cours: 0,
       resolue: 0,
@@ -89,15 +94,17 @@ export default function AdminDashboard() {
       else if (r.statut === 'Rejetée') counts.rejetee += 1;
     }
     return counts;
-  }, [reclamations]);
+  }, [reclamations, pagination.total]);
 
   const handleFilterChange = (event) => {
     const { name, value } = event.target;
     setFilters((prev) => ({ ...prev, [name]: value }));
+    setPage(1);
   };
 
   const resetFilters = () => {
     setFilters(EMPTY_FILTERS);
+    setPage(1);
   };
 
   const handleDraftChange = (id, field, value) => {
@@ -132,8 +139,6 @@ export default function AdminDashboard() {
         method: 'PUT',
         body: JSON.stringify({
           statut: draft.statut,
-          categorie: draft.categorie,
-          priorite: draft.priorite,
           reponse: draft.reponse.trim()
         })
       });
@@ -145,8 +150,6 @@ export default function AdminDashboard() {
         ...prev,
         [id]: {
           statut: updated.statut,
-          categorie: updated.categorie,
-          priorite: updated.priorite,
           reponse: updated.reponse || ''
         }
       }));
@@ -189,23 +192,23 @@ export default function AdminDashboard() {
 
       <section className="stats-grid">
         <div className="stat-card">
-          <div className="stat-label">Total affiché</div>
+          <div className="stat-label">Total</div>
           <div className="stat-value">{stats.total}</div>
         </div>
         <div className="stat-card">
-          <div className="stat-label">En attente</div>
+          <div className="stat-label">En attente (page)</div>
           <div className="stat-value">{stats.attente}</div>
         </div>
         <div className="stat-card">
-          <div className="stat-label">En cours</div>
+          <div className="stat-label">En cours (page)</div>
           <div className="stat-value">{stats.cours}</div>
         </div>
         <div className="stat-card">
-          <div className="stat-label">Résolues</div>
+          <div className="stat-label">Résolues (page)</div>
           <div className="stat-value">{stats.resolue}</div>
         </div>
         <div className="stat-card">
-          <div className="stat-label">Rejetées</div>
+          <div className="stat-label">Rejetées (page)</div>
           <div className="stat-value">{stats.rejetee}</div>
         </div>
       </section>
@@ -217,10 +220,10 @@ export default function AdminDashboard() {
             <input
               id="filter-search"
               name="search"
-              type="text"
+              type="search"
               value={filters.search}
               onChange={handleFilterChange}
-              placeholder="Titre, description, étudiant…"
+              placeholder="Titre, description, réponse…"
             />
           </div>
 
@@ -291,242 +294,159 @@ export default function AdminDashboard() {
         <div className="card empty-state">
           <p>Chargement des réclamations…</p>
         </div>
-      ) : filteredReclamations.length === 0 ? (
+      ) : reclamations.length === 0 ? (
         <div className="card empty-state">
           <h3>Aucune réclamation trouvée</h3>
           <p>Essayez de modifier ou réinitialiser vos filtres de recherche.</p>
         </div>
       ) : (
-        <div className="reclamations-list">
-          {filteredReclamations.map((rec) => {
-            const draft = drafts[rec._id] || {
-              statut: rec.statut,
-              categorie: rec.categorie,
-              priorite: rec.priorite,
-              reponse: rec.reponse || ''
-            };
-            const feedback = cardFeedback[rec._id];
-            const isDirty =
-              draft.statut !== rec.statut ||
-              draft.categorie !== rec.categorie ||
-              draft.priorite !== rec.priorite ||
-              draft.reponse !== (rec.reponse || '');
-            const ai = rec.analyseIA;
+        <>
+          <div className="reclamations-list">
+            {reclamations.map((rec) => {
+              const draft = drafts[rec._id] || {
+                statut: rec.statut,
+                reponse: rec.reponse || ''
+              };
+              const feedback = cardFeedback[rec._id];
+              const isDirty =
+                draft.statut !== rec.statut ||
+                draft.reponse !== (rec.reponse || '');
 
-            return (
-              <article key={rec._id} className="rec-card">
-                <div className="rec-top">
-                  <div>
-                    <h3 className="rec-title">{rec.titre}</h3>
-                    <div className="rec-meta">
-                      <span>
-                        Étudiant :{' '}
-                        <strong>{rec.etudiant?.nom || 'Inconnu'}</strong>
-                        {rec.etudiant?.email ? ` (${rec.etudiant.email})` : ''}
-                      </span>
-                      <span>Catégorie : {rec.categorie}</span>
-                      <span>Déposée le {formatDate(rec.date)}</span>
+              return (
+                <article key={rec._id} className="rec-card">
+                  <div className="rec-top">
+                    <div>
+                      <h3 className="rec-title">{rec.titre}</h3>
+                      <div className="rec-meta">
+                        <span>
+                          Étudiant :{' '}
+                          <strong>{rec.etudiant?.nom || 'Inconnu'}</strong>
+                          {rec.etudiant?.email ? ` (${rec.etudiant.email})` : ''}
+                        </span>
+                        <span>Catégorie : {rec.categorie}</span>
+                        <span>Déposée le {formatDate(rec.date)}</span>
+                      </div>
+                    </div>
+                    <div className="rec-badges">
+                      <PriorityBadge value={rec.priorite} />
+                      <StatusBadge value={rec.statut} />
                     </div>
                   </div>
-                  <div className="rec-badges">
-                    <PriorityBadge value={rec.priorite} />
-                    <StatusBadge value={rec.statut} />
-                  </div>
-                </div>
 
-                <p className="rec-description">{rec.description}</p>
+                  <p className="rec-description">{rec.description}</p>
 
-                {ai && (
-                  <div className={`ai-box ai-box-${ai.statut || 'ignoree'}`}>
-                    <div className="ai-box-header">
-                      <span className="ai-box-title">
-                        Analyse IA (visible uniquement par l&apos;admin)
+                  {rec.analyseIA?.suggestionReponse && (
+                    <div className="rec-response">
+                      <span className="rec-response-label">
+                        Suggestion IA (à relire avant envoi)
                       </span>
-                      <span className="ai-box-status">
-                        {ai.statut === 'ok'
-                          ? 'Suggestion prête'
-                          : ai.statut === 'echec'
-                          ? 'Échec IA'
-                          : 'IA non configurée'}
-                      </span>
-                    </div>
-
-                    {ai.statut === 'ok' ? (
-                      <>
-                        <div className="ai-proposals">
-                          {ai.categorieProposee && (
-                            <span>
-                              Catégorie proposée :{' '}
-                              <strong>{ai.categorieProposee}</strong>
-                            </span>
-                          )}
-                          {ai.prioriteProposee && (
-                            <span>
-                              Priorité proposée :{' '}
-                              <strong>{ai.prioriteProposee}</strong>
-                            </span>
-                          )}
-                        </div>
-
-                        {ai.suggestionReponse && (
-                          <p className="ai-suggestion-text">
-                            {ai.suggestionReponse}
-                          </p>
-                        )}
-
-                        <div className="ai-actions">
-                          {ai.suggestionReponse && (
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() =>
-                                handleDraftChange(
-                                  rec._id,
-                                  'reponse',
-                                  ai.suggestionReponse
-                                )
-                              }
-                            >
-                              Utiliser comme brouillon de réponse
-                            </button>
-                          )}
-                          {(ai.categorieProposee || ai.prioriteProposee) && (
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => {
-                                if (ai.categorieProposee) {
-                                  handleDraftChange(
-                                    rec._id,
-                                    'categorie',
-                                    ai.categorieProposee
-                                  );
-                                }
-                                if (ai.prioriteProposee) {
-                                  handleDraftChange(
-                                    rec._id,
-                                    'priorite',
-                                    ai.prioriteProposee
-                                  );
-                                }
-                              }}
-                            >
-                              Appliquer catégorie / priorité
-                            </button>
-                          )}
-                        </div>
-                      </>
-                    ) : (
-                      <p className="ai-error-note">
-                        {ai.erreur ||
-                          "Aucune suggestion IA n'a pu être générée pour cette réclamation."}
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                <div className="admin-editor">
-                  {feedback && (
-                    <div
-                      className={`alert ${
-                        feedback.type === 'success'
-                          ? 'alert-success'
-                          : 'alert-error'
-                      }`}
-                      style={{ marginBottom: 0 }}
-                    >
-                      {feedback.message}
-                    </div>
-                  )}
-
-                  <div className="field">
-                    <label htmlFor={`reponse-${rec._id}`}>
-                      Réponse de l&apos;administration (relue et validée avant
-                      envoi)
-                    </label>
-                    <textarea
-                      id={`reponse-${rec._id}`}
-                      value={draft.reponse}
-                      onChange={(e) =>
-                        handleDraftChange(rec._id, 'reponse', e.target.value)
-                      }
-                      placeholder="Rédigez ou corrigez la réponse avant de la valider pour l'étudiant…"
-                      maxLength={2000}
-                    />
-                  </div>
-
-                  <div className="admin-editor-row">
-                    <div className="field">
-                      <label htmlFor={`categorie-${rec._id}`}>Catégorie</label>
-                      <select
-                        id={`categorie-${rec._id}`}
-                        value={draft.categorie}
-                        onChange={(e) =>
+                      <div>{rec.analyseIA.suggestionReponse}</div>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ marginTop: '0.5rem' }}
+                        onClick={() =>
                           handleDraftChange(
                             rec._id,
-                            'categorie',
-                            e.target.value
+                            'reponse',
+                            rec.analyseIA.suggestionReponse
                           )
                         }
                       >
-                        {CATEGORIES.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </select>
+                        Utiliser ce brouillon
+                      </button>
                     </div>
+                  )}
+
+                  <div className="admin-editor">
+                    {feedback && (
+                      <div
+                        className={`alert ${
+                          feedback.type === 'success'
+                            ? 'alert-success'
+                            : 'alert-error'
+                        }`}
+                        style={{ marginBottom: 0 }}
+                      >
+                        {feedback.message}
+                      </div>
+                    )}
 
                     <div className="field">
-                      <label htmlFor={`priorite-${rec._id}`}>Priorité</label>
-                      <select
-                        id={`priorite-${rec._id}`}
-                        value={draft.priorite}
+                      <label htmlFor={`reponse-${rec._id}`}>
+                        Réponse de l&apos;administration
+                      </label>
+                      <textarea
+                        id={`reponse-${rec._id}`}
+                        value={draft.reponse}
                         onChange={(e) =>
-                          handleDraftChange(rec._id, 'priorite', e.target.value)
+                          handleDraftChange(rec._id, 'reponse', e.target.value)
                         }
-                      >
-                        {PRIORITES.map((p) => (
-                          <option key={p} value={p}>
-                            {p}
-                          </option>
-                        ))}
-                      </select>
+                        placeholder="Rédigez une réponse claire pour l'étudiant…"
+                        maxLength={2000}
+                      />
                     </div>
 
-                    <div className="field">
-                      <label htmlFor={`statut-${rec._id}`}>Statut</label>
-                      <select
-                        id={`statut-${rec._id}`}
-                        value={draft.statut}
-                        onChange={(e) =>
-                          handleDraftChange(rec._id, 'statut', e.target.value)
-                        }
-                      >
-                        {STATUTS.map((s) => (
-                          <option key={s} value={s}>
-                            {s}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                    <div className="admin-editor-row">
+                      <div className="field">
+                        <label htmlFor={`statut-${rec._id}`}>Statut</label>
+                        <select
+                          id={`statut-${rec._id}`}
+                          value={draft.statut}
+                          onChange={(e) =>
+                            handleDraftChange(rec._id, 'statut', e.target.value)
+                          }
+                        >
+                          {STATUTS.map((s) => (
+                            <option key={s} value={s}>
+                              {s}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
 
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => handleSave(rec._id)}
-                      disabled={savingId === rec._id || !isDirty}
-                    >
-                      {savingId === rec._id
-                        ? 'Enregistrement…'
-                        : 'Enregistrer et valider'}
-                    </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => handleSave(rec._id)}
+                        disabled={savingId === rec._id || !isDirty}
+                      >
+                        {savingId === rec._id
+                          ? 'Enregistrement…'
+                          : 'Enregistrer la mise à jour'}
+                      </button>
+                    </div>
                   </div>
-                </div>
-              </article>
-            );
-          })}
-        </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {pagination.totalPages > 1 && (
+            <div className="pagination">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={!pagination.hasPrevPage}
+              >
+                Précédent
+              </button>
+              <span className="pagination-info">
+                Page {pagination.page} / {pagination.totalPages} ({pagination.total}{' '}
+                résultats)
+              </span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setPage((p) => p + 1)}
+                disabled={!pagination.hasNextPage}
+              >
+                Suivant
+              </button>
+            </div>
+          )}
+        </>
       )}
     </main>
   );

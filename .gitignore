@@ -1,2 +1,25 @@
+# Dépendances
 node_modules/
+
+# Variables d'environnement et secrets
 .env
+.env.local
+.env.*.local
+!.env.example
+
+# Builds & couverture de tests
+dist/
+build/
+coverage/
+
+# Journaux
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Fichiers OS / éditeur
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
