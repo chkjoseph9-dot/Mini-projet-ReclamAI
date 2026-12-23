@@ -39,6 +39,8 @@ export default function AdminDashboard() {
       for (const rec of data) {
         nextDrafts[rec._id] = {
           statut: rec.statut,
+          categorie: rec.categorie,
+          priorite: rec.priorite,
           reponse: rec.reponse || ''
         };
       }
@@ -130,6 +132,8 @@ export default function AdminDashboard() {
         method: 'PUT',
         body: JSON.stringify({
           statut: draft.statut,
+          categorie: draft.categorie,
+          priorite: draft.priorite,
           reponse: draft.reponse.trim()
         })
       });
@@ -141,6 +145,8 @@ export default function AdminDashboard() {
         ...prev,
         [id]: {
           statut: updated.statut,
+          categorie: updated.categorie,
+          priorite: updated.priorite,
           reponse: updated.reponse || ''
         }
       }));
@@ -295,12 +301,17 @@ export default function AdminDashboard() {
           {filteredReclamations.map((rec) => {
             const draft = drafts[rec._id] || {
               statut: rec.statut,
+              categorie: rec.categorie,
+              priorite: rec.priorite,
               reponse: rec.reponse || ''
             };
             const feedback = cardFeedback[rec._id];
             const isDirty =
               draft.statut !== rec.statut ||
+              draft.categorie !== rec.categorie ||
+              draft.priorite !== rec.priorite ||
               draft.reponse !== (rec.reponse || '');
+            const ai = rec.analyseIA;
 
             return (
               <article key={rec._id} className="rec-card">
@@ -325,6 +336,95 @@ export default function AdminDashboard() {
 
                 <p className="rec-description">{rec.description}</p>
 
+                {ai && (
+                  <div className={`ai-box ai-box-${ai.statut || 'ignoree'}`}>
+                    <div className="ai-box-header">
+                      <span className="ai-box-title">
+                        Analyse IA (visible uniquement par l&apos;admin)
+                      </span>
+                      <span className="ai-box-status">
+                        {ai.statut === 'ok'
+                          ? 'Suggestion prête'
+                          : ai.statut === 'echec'
+                          ? 'Échec IA'
+                          : 'IA non configurée'}
+                      </span>
+                    </div>
+
+                    {ai.statut === 'ok' ? (
+                      <>
+                        <div className="ai-proposals">
+                          {ai.categorieProposee && (
+                            <span>
+                              Catégorie proposée :{' '}
+                              <strong>{ai.categorieProposee}</strong>
+                            </span>
+                          )}
+                          {ai.prioriteProposee && (
+                            <span>
+                              Priorité proposée :{' '}
+                              <strong>{ai.prioriteProposee}</strong>
+                            </span>
+                          )}
+                        </div>
+
+                        {ai.suggestionReponse && (
+                          <p className="ai-suggestion-text">
+                            {ai.suggestionReponse}
+                          </p>
+                        )}
+
+                        <div className="ai-actions">
+                          {ai.suggestionReponse && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() =>
+                                handleDraftChange(
+                                  rec._id,
+                                  'reponse',
+                                  ai.suggestionReponse
+                                )
+                              }
+                            >
+                              Utiliser comme brouillon de réponse
+                            </button>
+                          )}
+                          {(ai.categorieProposee || ai.prioriteProposee) && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => {
+                                if (ai.categorieProposee) {
+                                  handleDraftChange(
+                                    rec._id,
+                                    'categorie',
+                                    ai.categorieProposee
+                                  );
+                                }
+                                if (ai.prioriteProposee) {
+                                  handleDraftChange(
+                                    rec._id,
+                                    'priorite',
+                                    ai.prioriteProposee
+                                  );
+                                }
+                              }}
+                            >
+                              Appliquer catégorie / priorité
+                            </button>
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      <p className="ai-error-note">
+                        {ai.erreur ||
+                          "Aucune suggestion IA n'a pu être générée pour cette réclamation."}
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 <div className="admin-editor">
                   {feedback && (
                     <div
@@ -341,7 +441,8 @@ export default function AdminDashboard() {
 
                   <div className="field">
                     <label htmlFor={`reponse-${rec._id}`}>
-                      Réponse de l&apos;administration
+                      Réponse de l&apos;administration (relue et validée avant
+                      envoi)
                     </label>
                     <textarea
                       id={`reponse-${rec._id}`}
@@ -349,12 +450,50 @@ export default function AdminDashboard() {
                       onChange={(e) =>
                         handleDraftChange(rec._id, 'reponse', e.target.value)
                       }
-                      placeholder="Rédigez une réponse claire pour l'étudiant…"
+                      placeholder="Rédigez ou corrigez la réponse avant de la valider pour l'étudiant…"
                       maxLength={2000}
                     />
                   </div>
 
                   <div className="admin-editor-row">
+                    <div className="field">
+                      <label htmlFor={`categorie-${rec._id}`}>Catégorie</label>
+                      <select
+                        id={`categorie-${rec._id}`}
+                        value={draft.categorie}
+                        onChange={(e) =>
+                          handleDraftChange(
+                            rec._id,
+                            'categorie',
+                            e.target.value
+                          )
+                        }
+                      >
+                        {CATEGORIES.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="field">
+                      <label htmlFor={`priorite-${rec._id}`}>Priorité</label>
+                      <select
+                        id={`priorite-${rec._id}`}
+                        value={draft.priorite}
+                        onChange={(e) =>
+                          handleDraftChange(rec._id, 'priorite', e.target.value)
+                        }
+                      >
+                        {PRIORITES.map((p) => (
+                          <option key={p} value={p}>
+                            {p}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
                     <div className="field">
                       <label htmlFor={`statut-${rec._id}`}>Statut</label>
                       <select
@@ -380,7 +519,7 @@ export default function AdminDashboard() {
                     >
                       {savingId === rec._id
                         ? 'Enregistrement…'
-                        : 'Enregistrer la mise à jour'}
+                        : 'Enregistrer et valider'}
                     </button>
                   </div>
                 </div>

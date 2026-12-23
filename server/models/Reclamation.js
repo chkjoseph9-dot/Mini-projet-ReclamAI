@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const CATEGORIES = ['Notes', 'Administration', 'Infrastructure', 'Pédagogie', 'Autre'];
 const PRIORITES = ['Basse', 'Moyenne', 'Haute', 'Urgente'];
 const STATUTS = ['En attente', 'En cours', 'Résolue', 'Rejetée'];
+const AI_STATUTS = ['ignoree', 'ok', 'echec'];
 
 const reclamationSchema = new mongoose.Schema(
   {
@@ -62,6 +63,41 @@ const reclamationSchema = new mongoose.Schema(
     date: {
       type: Date,
       default: Date.now
+    },
+    analyseIA: {
+      statut: {
+        type: String,
+        enum: AI_STATUTS,
+        default: 'ignoree'
+      },
+      categorieProposee: {
+        type: String,
+        enum: [...CATEGORIES, null],
+        default: null
+      },
+      prioriteProposee: {
+        type: String,
+        enum: [...PRIORITES, null],
+        default: null
+      },
+      suggestionReponse: {
+        type: String,
+        trim: true,
+        maxlength: [2000, 'La suggestion IA ne peut pas dépasser 2000 caractères.'],
+        default: ''
+      },
+      modele: {
+        type: String,
+        default: ''
+      },
+      dateAnalyse: {
+        type: Date,
+        default: null
+      },
+      erreur: {
+        type: String,
+        default: ''
+      }
     }
   },
   {
@@ -75,5 +111,6 @@ module.exports = {
   Reclamation,
   CATEGORIES,
   PRIORITES,
-  STATUTS
+  STATUTS,
+  AI_STATUTS
 };

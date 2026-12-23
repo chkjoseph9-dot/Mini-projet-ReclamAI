@@ -505,6 +505,89 @@ a:hover {
   gap: 0.5rem;
 }
 
+/* AI suggestion box (admin only) */
+.ai-box {
+  margin-top: 0.95rem;
+  padding: 0.9rem 1rem;
+  border-radius: 8px;
+  border: 1px solid #c7d2fe;
+  background: #eef2ff;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.ai-box-echec {
+  border-color: #fde68a;
+  background: #fffbeb;
+}
+
+.ai-box-ignoree {
+  border-color: var(--border);
+  background: #f8fafc;
+}
+
+.ai-box-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.ai-box-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #3730a3;
+}
+
+.ai-box-echec .ai-box-title {
+  color: #92400e;
+}
+
+.ai-box-ignoree .ai-box-title {
+  color: var(--text-muted);
+}
+
+.ai-box-status {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.ai-proposals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.1rem;
+  font-size: 0.85rem;
+  color: #1e293b;
+}
+
+.ai-suggestion-text {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #1e293b;
+  white-space: pre-wrap;
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid rgba(99, 102, 241, 0.2);
+  border-radius: 6px;
+  padding: 0.65rem 0.8rem;
+}
+
+.ai-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.ai-error-note {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
 /* Admin editor */
 .admin-editor {
   margin-top: 1rem;

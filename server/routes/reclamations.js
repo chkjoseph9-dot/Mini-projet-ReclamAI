@@ -2,11 +2,28 @@ const express = require('express');
 const mongoose = require('mongoose');
 const { Reclamation } = require('../models/Reclamation');
 const { protect } = require('../middleware/auth');
+const { analyzeReclamation } = require('../services/aiService');
 
 const router = express.Router();
 
 const STUDENT_ALLOWED_FIELDS = ['titre', 'description', 'categorie', 'priorite', 'date'];
 const ADMIN_ALLOWED_FIELDS = ['titre', 'description', 'categorie', 'priorite', 'statut', 'reponse', 'date'];
+
+/**
+ * Formate une réclamation selon le rôle de l'utilisateur connecté.
+ * L'analyse et la suggestion de réponse IA ne sont JAMAIS exposées aux étudiants.
+ */
+const serializeReclamation = (reclamation, user) => {
+  const obj = typeof reclamation.toObject === 'function'
+    ? reclamation.toObject()
+    : { ...reclamation };
+
+  if (!user || user.role !== 'admin') {
+    delete obj.analyseIA;
+  }
+
+  return obj;
+};
 
 /**
  * Extrait uniquement les champs autorisés du corps de la requête.
@@ -67,7 +84,7 @@ router.get('/', async (req, res, next) => {
       .populate('etudiant', 'nom email role')
       .sort({ date: -1, createdAt: -1 });
 
-    res.json(reclamations);
+    res.json(reclamations.map((rec) => serializeReclamation(rec, req.user)));
   } catch (error) {
     next(error);
   }
@@ -91,7 +108,7 @@ router.get('/:id', validateObjectId, async (req, res, next) => {
       });
     }
 
-    res.json(reclamation);
+    res.json(serializeReclamation(reclamation, req.user));
   } catch (error) {
     next(error);
   }
@@ -115,10 +132,28 @@ router.post('/', async (req, res, next) => {
       payload.etudiant = req.user._id;
     }
 
+    // Analyse IA anonymisée (uniquement titre et description — jamais nom ni email)
+    // En cas d'échec ou de clé absente, la réclamation est quand même enregistrée.
+    const analyseIA = await analyzeReclamation({
+      titre: payload.titre,
+      description: payload.description
+    });
+    payload.analyseIA = analyseIA;
+
+    // Si la catégorie/priorité n'a pas été fournie, on applique la proposition validée de l'IA.
+    // La suggestion de réponse n'est JAMAIS copiée automatiquement dans "reponse" :
+    // l'admin doit la relire, la corriger si besoin et la valider avant envoi.
+    if (payload.categorie === undefined && analyseIA.categorieProposee) {
+      payload.categorie = analyseIA.categorieProposee;
+    }
+    if (payload.priorite === undefined && analyseIA.prioriteProposee) {
+      payload.priorite = analyseIA.prioriteProposee;
+    }
+
     const nouvelleReclamation = await Reclamation.create(payload);
     await nouvelleReclamation.populate('etudiant', 'nom email role');
 
-    res.status(201).json(nouvelleReclamation);
+    res.status(201).json(serializeReclamation(nouvelleReclamation, req.user));
   } catch (error) {
     next(error);
   }
@@ -153,7 +188,7 @@ router.put('/:id', validateObjectId, async (req, res, next) => {
       { returnDocument: 'after', runValidators: true }
     ).populate('etudiant', 'nom email role');
 
-    res.json(reclamation);
+    res.json(serializeReclamation(reclamation, req.user));
   } catch (error) {
     next(error);
   }
@@ -177,7 +212,7 @@ router.delete('/:id', validateObjectId, async (req, res, next) => {
 
     res.json({
       message: 'Réclamation supprimée avec succès.',
-      reclamation: existing
+      reclamation: serializeReclamation(existing, req.user)
     });
   } catch (error) {
     next(error);
