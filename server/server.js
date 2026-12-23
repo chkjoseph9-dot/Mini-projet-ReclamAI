@@ -5,6 +5,7 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const connectDB = require('./config/db');
+const authRouter = require('./routes/auth');
 const reclamationsRouter = require('./routes/reclamations');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 
@@ -25,7 +26,10 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', message: 'API ReclamAI opérationnelle' });
 });
 
-// Routes CRUD pour les réclamations
+// Routes d'authentification (inscription, connexion, profil)
+app.use('/api/auth', authRouter);
+
+// Routes CRUD pour les réclamations (protégées par JWT)
 app.use('/api/reclamations', reclamationsRouter);
 
 // Gestion des routes inexistantes (404)

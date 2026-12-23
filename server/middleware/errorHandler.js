@@ -46,6 +46,19 @@ const errorHandler = (err, req, res, next) => {
     });
   }
 
+  // Erreurs JWT éventuelles
+  if (err.name === 'JsonWebTokenError') {
+    return res.status(401).json({
+      message: 'Token JWT invalide.'
+    });
+  }
+
+  if (err.name === 'TokenExpiredError') {
+    return res.status(401).json({
+      message: 'Token JWT expiré. Veuillez vous reconnecter.'
+    });
+  }
+
   // Erreur serveur par défaut
   const statusCode = err.statusCode || 500;
   console.error('Erreur serveur :', err);

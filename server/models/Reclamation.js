@@ -53,6 +53,12 @@ const reclamationSchema = new mongoose.Schema(
       maxlength: [2000, 'La réponse ne peut pas dépasser 2000 caractères.'],
       default: ''
     },
+    etudiant: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: [true, "L'étudiant propriétaire est obligatoire."],
+      index: true
+    },
     date: {
       type: Date,
       default: Date.now
